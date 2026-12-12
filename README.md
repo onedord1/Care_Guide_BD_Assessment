@@ -370,6 +370,25 @@ This creates the trust between GitHub and AWS, and two roles for each environmen
 
    If it prints an error instead, the repository is still private (404), or GitHub's hourly limit is reached (403).
 
+   To check the two IDs of this repository:
+
+   ```bash
+   curl -fsS https://api.github.com/repos/onedord1/Care_Guide_BD_Assessment | jq '{repo_id: .id, owner_id: .owner.id}'
+   ```
+
+   ```json
+   {
+     "repo_id": 1493950243,
+     "owner_id": 194591517
+   }
+   ```
+
+   So the value for this repository is:
+
+   ```hcl
+   github_subject = "repo:onedord1@194591517/Care_Guide_BD_Assessment@1493950243"
+   ```
+
 3. Apply it:
 
    ```bash
