@@ -1,7 +1,7 @@
 # Local settings and secrets: only the *.example files are committed
 .env
 *.tfvars
-# k8s/secret.yaml
+k8s/secret.yaml
 
 # Terraform
 .terraform/
