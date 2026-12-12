@@ -1,0 +1,6 @@
+# Allow only what the build needs
+*
+!*.go
+!go.mod
+!go.sum
+*_test.go

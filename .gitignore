@@ -1,0 +1,17 @@
+# Local settings and secrets: only the *.example files are committed
+.env
+*.tfvars
+# k8s/secret.yaml
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Build and runtime output
+coverage.out
+health_log.txt*
+
+# The task description belongs to the company, so it is not published
+DevOps_Engineer_Assessment_Task.pdf

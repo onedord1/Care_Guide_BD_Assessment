@@ -1,0 +1,81 @@
+groups:
+  - name: app
+    rules:
+      # 1m = 4 failed scrapes: long enough to ignore one missed scrape or a restart.
+      - alert: AppDown
+        expr: up{job="app"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "App instance {{ $labels.instance }} is down"
+          description: "Prometheus could not scrape the app for 1 minute."
+
+      # 5% is far above normal (close to 0%). Probes and scrapes are left out, as
+      # they always succeed and would hide real errors.
+      - alert: HighErrorRate
+        expr: |
+          sum(rate(http_errors_total[5m]))
+            / sum(rate(http_requests_total{path!~"/health|/metrics"}[5m])) > 0.05
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests fail"
+          description: "Open the Application dashboard and filter the logs panel by level ERROR."
+
+      # The app normally answers in under 5 ms, so 500 ms means something is wrong.
+      - alert: HighLatency
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{path!~"/health|/metrics"}[5m]))) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 latency is {{ $value | humanizeDuration }}"
+          description: "Compare it with CPU on the Containers and Host dashboards."
+
+  - name: host
+    rules:
+      # Disks fill slowly: 80% leaves time to act, and 10m ignores temporary files.
+      - alert: HostDiskAlmostFull
+        expr: |
+          1 - node_filesystem_avail_bytes{fstype!="tmpfs"} / node_filesystem_size_bytes > 0.80
+          and node_filesystem_readonly == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk {{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+          description: "Clean up logs or old images, or grow the volume."
+
+      # MemAvailable already counts reclaimable cache, so 90% is real pressure.
+      - alert: HostMemoryHigh
+        expr: 1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes > 0.90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Host memory is {{ $value | humanizePercentage }} used"
+          description: "Find the biggest container on the Containers dashboard."
+
+  - name: containers
+    rules:
+      # At 100% the kernel kills the container. 85% for 5m warns before that and
+      # ignores short peaks. Containers without a limit report 0 and are skipped.
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          container_memory_working_set_bytes{name!=""}
+            / (container_spec_memory_limit_bytes{name!=""} > 0) > 0.85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.name }} uses {{ $value | humanizePercentage }} of its memory limit"
+          description: "Check for a memory leak, or raise the limit."
+
+  - name: monitoring
+    rules:
+      # 5m, because a monitoring gap matters less than an app outage.
+      - alert: MonitoringTargetDown
+        expr: up{job!="app"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }} is down"
+          description: "Dashboards and alerts that use {{ $labels.job }} are blind."

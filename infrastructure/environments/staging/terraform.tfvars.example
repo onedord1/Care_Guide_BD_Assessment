@@ -1,0 +1,16 @@
+aws_region  = "ap-south-1"
+project     = "devops-task"
+environment = "staging"
+
+# Network
+vpc_cidr           = "10.20.0.0/16"
+public_subnet_cidr = "10.20.1.0/24"
+app_port           = 80
+allowed_cidrs      = ["0.0.0.0/0"]
+
+# Server and app
+instance_type      = "t3.micro"
+root_volume_gb     = 10
+app_image          = "ghcr.io/OWNER/REPO:1.0.1"
+log_level          = "info"
+log_retention_days = 14

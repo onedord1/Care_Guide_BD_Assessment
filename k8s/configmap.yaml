@@ -1,0 +1,14 @@
+---
+{
+  apiVersion: "v1",
+  kind: "ConfigMap",
+  metadata: {
+    name: "app-config",
+    namespace: "devops-task",
+  },
+  data: {
+    PORT: "8080",
+    APP_ENV: "kubernetes",
+    LOG_LEVEL: "info",
+  },
+}

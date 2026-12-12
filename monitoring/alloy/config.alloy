@@ -1,0 +1,65 @@
+// 1. Find every running container through the Docker API.
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+// 2. Turn Docker metadata into a few labels with a small, fixed set of values.
+discovery.relabel "containers" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+// 3. Read the logs.
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.containers.output
+  forward_to = [loki.process.logs.receiver]
+}
+
+// 4. Parse the app's JSON logs.
+loki.process "logs" {
+  forward_to = [loki.write.loki.receiver]
+
+  // Skip the old history of containers that were already running.
+  stage.drop {
+    older_than          = "24h"
+    drop_counter_reason = "too_old"
+  }
+
+  stage.match {
+    selector = "{project=\"devops-task\", service=\"app\"}"
+
+    stage.json {
+      expressions = { level = "", environment = "", method = "", path = "", status = "" }
+    }
+    // Labels: only a handful of possible values each.
+    stage.labels {
+      values = { level = "", environment = "" }
+    }
+    // A path can be anything a client sends. As a label, each new one would create
+    // a new stream, so it is structured metadata: filterable, but not indexed.
+    stage.structured_metadata {
+      values = { method = "", path = "", status = "" }
+    }
+  }
+}
+
+// 5. Send them to Loki.
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

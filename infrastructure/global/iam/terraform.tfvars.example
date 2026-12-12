@@ -1,0 +1,6 @@
+aws_region           = "ap-south-1"
+project              = "devops-task"
+environments         = ["dev", "staging", "prod"]
+state_bucket         = "CHANGE-ME"
+github_subject       = "repo:OWNER@OWNER_ID/REPO@REPO_ID"
+create_oidc_provider = true

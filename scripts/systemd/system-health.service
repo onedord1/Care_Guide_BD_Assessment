@@ -1,0 +1,13 @@
+[Unit]
+Description=System health check
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/system_health.sh --log-file /var/log/system-health/health_log.txt
+# Optional settings such as HEALTH_WEBHOOK_URL=... (the "-" means: may be missing)
+EnvironmentFile=-/etc/default/system-health
+# 1 = warning: the check itself worked. 2 = critical still marks the unit as failed.
+SuccessExitStatus=1
+DynamicUser=yes
+LogsDirectory=system-health
+ProtectHome=read-only

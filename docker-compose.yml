@@ -1,0 +1,169 @@
+# docker compose up                       starts the app
+# docker compose --profile monitoring up  starts the app and the monitoring stack
+name: devops-task
+
+# Shared by all monitoring services. Only Grafana publishes a port; everything else
+# stays on the internal "monitoring" network, which has no route to the host or the
+# internet.
+x-monitoring: &monitoring
+  profiles: [monitoring]
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  networks: [monitoring]
+
+services:
+  app:
+    image: devops-task-app:${APP_VERSION:-1.0.0-local}
+    build:
+      context: ./app
+      args:
+        VERSION: ${APP_VERSION:-1.0.0-local}
+    environment:
+      PORT: "8080"
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DEMO_TOKEN: ${DEMO_TOKEN:-}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    restart: unless-stopped
+    # The app uses about 10 MB; the limits leave headroom but stop a runaway process.
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 128M
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [default, monitoring]
+
+  prometheus:
+    <<: *monitoring
+    image: prom/prometheus:v3.17.0
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 512M }
+
+  loki:
+    <<: *monitoring
+    image: grafana/loki:3.7.11
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./monitoring/loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 512M }
+
+  alloy:
+    <<: *monitoring
+    image: grafana/alloy:v1.22.1
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy", "--disable-reporting", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy
+      # Needed to discover containers and read their logs. The socket gives full
+      # control of Docker, even when mounted read-only, so Alloy is never exposed.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 512M }
+
+  node-exporter:
+    <<: *monitoring
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.procfs=/host/proc
+      - --path.rootfs=/host/root
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.loadavg
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|snap|var/lib/docker|var/lib/containers|var/lib/lxcfs)($$|/)
+      - --collector.netdev
+      - --no-collector.netdev.netlink
+    # Only the files these collectors read are mounted, not the whole /proc.
+    # net comes from PID 1 because a container's own copy shows only the
+    # container's network, not the host's.
+    volumes:
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/1/mountinfo:/host/proc/1/mountinfo:ro
+      - /proc/1/net:/host/proc/net:ro
+      - /:/host/root:ro,rslave
+    cap_drop: [ALL]
+    read_only: true
+    deploy:
+      resources:
+        limits: { cpus: "0.25", memory: 64M }
+
+  cadvisor:
+    <<: *monitoring
+    image: ghcr.io/google/cadvisor:v0.61.1
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+      - --enable_metrics=cpu,memory
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 256M }
+
+  grafana:
+    <<: *monitoring
+    image: grafana/grafana:13.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set it in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set it in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    networks: [default, monitoring]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      retries: 12
+    deploy:
+      resources:
+        limits: { cpus: "1.00", memory: 768M }
+
+networks:
+  monitoring:
+    internal: true
+
+volumes:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:

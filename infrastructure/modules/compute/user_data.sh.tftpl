@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# First boot: install Docker, then start the app with the script the pipeline uses.
+set -euo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+cat > /etc/deploy_app.env <<'CONFIG'
+APP_PORT=${app_port}
+APP_ENV=${environment}
+LOG_LEVEL=${log_level}
+LOG_GROUP=${log_group}
+AWS_REGION=${region}
+CONFIG
+
+cat > /usr/local/bin/deploy_app.sh <<'SCRIPT'
+${deploy_script}
+SCRIPT
+chmod +x /usr/local/bin/deploy_app.sh
+
+/usr/local/bin/deploy_app.sh '${app_image}'
