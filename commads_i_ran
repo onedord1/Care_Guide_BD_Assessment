@@ -1,0 +1,5 @@
+terraform init -backend-config="bucket=careguidebd-tfstate" -backend-config="region=ap-south-1"
+
+terraform plan
+
+terraform apply --auto-approve
